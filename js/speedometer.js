@@ -1,50 +1,65 @@
+// Responsive, high‑DPI canvas setup and proportional scaling
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
-/**
- * Converts angle in degrees to radians.
- * @param {number} deg Angle in degrees.
- * @returns Angle in radians.
- */
-function deg2Rad(deg) {
-    return deg * (Math.PI / 180);
-}
+// Baseline design size from your current HTML (425×210)
+const BASE_WIDTH = 425;
+const BASE_HEIGHT = 210;
+// Global scale factor (updated by resizeCanvas)
+let S = 1;
+
+let globalShouldGlow = false;
 
 /**
- * Converts angle in radians to degrees.
- * @param {number} rad Angle in radians.
- * @returns Angle in degrees.
+ * Configuration object for dynamic scaling
  */
-function rad2Deg(rad) {
-    return rad * (180 / Math.PI);
+let gaugeConfig = {
+    maxRPM: 6000,    // maximum RPM your tachometer will show
+    rpmStep: 1000,   // step for marking (e.g. every 1000 RPM)
+    maxSpeed: 260,   // maximum speed (e.g. in km/h)
+    speedStep: 20    // step for speed marks (e.g. 20 km/h)
+};
+
+/**
+ * Resize canvas to match its CSS size and device pixel ratio.
+ */
+function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.scale(dpr, dpr);
+
+    S = rect.height / BASE_HEIGHT;
+
+    if (typeof redraw === 'function') {
+        redraw();
+    }
 }
 
-/** Class representing a circle (speedometer, tachometer, etc.) */
+window.addEventListener('DOMContentLoaded', () => {
+    canvas.style.width = '100%';
+    canvas.style.height = 'auto';
+    resizeCanvas();
+});
+
+function deg2Rad(deg) { return deg * (Math.PI / 180); }
+function rad2Deg(rad) { return rad * (180 / Math.PI); }
+
+function applyGlow(ctx, color) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+}
+function clearGlow(ctx) {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+}
+
+/** Base Circle class (speedometer, tachometer, etc.) */
 class Circle {
-    /**
-     * Creating a circle with the given params.
-     * @param {Object} options Parameters of the circle and contained elements.
-     * @param {number} options.circleBorderWidth Circle border width in pixels.
-     * @param {string} options.circleBorderColor Circle border color.
-     * @param {string} options.circleFillColor Circle fill color.
-     * @param {string} options.markFillColor Color fill of mark.
-     * @param {string} options.markStrokeColor Color fill of mark border.
-     * @param {string} options.markFontColor Color of text mark.
-     * @param {number} options.markFontSize Font size of text mark in pixels.
-     * @param {string} options.markFontStyle Font style of text mark.
-     * @param {string} options.markFontFamily Font family of text mark.
-     * @param {string} options.arrowBodyFillColor Color fill of arrow circle in center.
-     * @param {string} options.arrowBodyStrokeColor Border color of arrow circle in center.
-     * @param {string} options.arrowColor Color of arrow (speedometer, etc).
-     * @param {number} options.arrowBaseWidth Arrow base width.
-     * @param {number} options.arrowBorderWidth Arrow border width.
-     * @param {string} options.dangerColor Color of danger.
-     * @param {number} options.dangerZoneWidth Width of danger zone.
-     * @param {string} options.turnSignalColor Color of enabled turn signal.
-     * @param {string} options.speedUnit Speed unit (km, etc).
-     * @param {Object} options.icons Dictionary with icons names as key and icons objects as value.
-     * @param {Object} options.turnSignal Dictionary with side of turn signal as key and turn signal object as value.
-     */
     constructor(options) {
         this.circleBorderWidth = options.circleBorderWidth;
         this.circleBorderColor = options.circleBorderColor;
@@ -53,13 +68,13 @@ class Circle {
         this.markFillColor = options.markFillColor;
         this.markStrokeColor = options.markStrokeColor;
         this.markFontColor = options.markFontColor;
-        this.markFontSize = options.markFontSize;
+        this.markFontSize = Number(options.markFontSize) || 14;
         this.markFontStyle = options.markFontStyle;
         this.markFontFamily = options.markFontFamily;
 
         this.arrowBodyFillColor = options.arrowBodyFillColor;
         this.arrowBodyStrokeColor = options.arrowBodyStrokeColor;
-        
+
         this.arrowColor = options.arrowColor;
         this.arrowBaseWidth = options.arrowBaseWidth;
         this.arrowBorderWidth = options.arrowBorderWidth;
@@ -72,33 +87,33 @@ class Circle {
         this.speedUnit = options.speedUnit;
 
         this.icons = options.icons;
-
         this.turnSignal = options.turnSignal;
 
         this.startAngle = 0;
         this.endAngle = Math.PI * 2;
 
-        this.radius = canvas.height * 0.35;
+        this.radius = (canvas.getBoundingClientRect().height) * 0.35;
     }
 
-    /**
-     * Helper method. Draws coordinate lines in the center of coordinates.
-     */
+    get bw() { return this.circleBorderWidth * S; }
+    get markFont() { return `${this.markFontStyle} ${this.markFontSize * S}px ${this.markFontFamily}`; }
+    get arrowBW() { return this.arrowBorderWidth * S; }
+    get arrowBaseW() { return this.arrowBaseWidth * S; }
+    get dangerW() { return this.dangerZoneWidth * S; }
+
     drawSupport() {
+        const rect = canvas.getBoundingClientRect();
         ctx.beginPath();
         ctx.moveTo(this.x, 0);
-        ctx.lineTo(this.x, canvas.height);
+        ctx.lineTo(this.x, rect.height);
         ctx.moveTo(0, this.y);
-        ctx.lineTo(canvas.width, this.y);
+        ctx.lineTo(rect.width, this.y);
         ctx.closePath();
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2 * S;
         ctx.strokeStyle = this.supportColor;
         ctx.stroke();
     }
 
-    /**
-     * Draws circles and their stroke.
-     */
     draw() {
         ctx.save();
         ctx.translate(this.x, this.y);
@@ -106,68 +121,40 @@ class Circle {
         ctx.arc(0, 0, this.radius, this.startAngle, this.endAngle);
         ctx.closePath();
         ctx.fillStyle = this.circleFillColor;
-        ctx.lineWidth = this.circleBorderWidth;
+        ctx.lineWidth = this.bw;
         ctx.strokeStyle = this.circleBorderColor;
         ctx.fill();
         ctx.stroke();
         ctx.restore();
     }
 
-    /**
-     * Calculate angles to indicate location of marks.
-     * @param {number} count The number of marks for which you need to calculate the angle.
-     * @param {number} degAngle Maximum angle (in degrees) for which angle of marks are calculated.
-     * @param {number} [startAngle=0] The angle (in degrees) from which to start the calculation.
-     * @returns {number[]} Array of calculated angles.
-     */
-    calcMarksAngles(count, degAngle, startAngle=0) {
+    calcMarksAngles(count, degAngle, startAngle = 0) {
         const addAngle = deg2Rad((degAngle - 180) / 2);
         const radAngle = deg2Rad(degAngle);
-        let angles = [];
-
+        const angles = [];
         for (let i = 0; i < count; i++) {
             const angle = ((i * radAngle / (count - 1)) - addAngle - deg2Rad(startAngle)) * (-1);
             angles.push(angle);
         }
-
         return angles;
     }
 
-    /**
-     * Draws danger zone on circles.
-     * @param {number[]} angles Array of marks angles.
-     * @param {number} offset Offset from edge of circle.
-     * @param {number} [firstNMarks=0] Number of first marks to fill in danger zone.
-     * @param {number} [lastNMarks=0] Number of last marks to fill in danger zone.
-     */
-    drawDangerZone(angles, offset, firstNMarks=0, lastNMarks=0) {
-        const radius = this.radius - this.circleBorderWidth - offset;
-
+    drawDangerZone(angles, offset, firstNMarks = 0, lastNMarks = 0) {
+        const radius = this.radius - this.bw - (offset * S);
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.beginPath();
-
         if (lastNMarks > 0) {
             ctx.arc(0, 0, radius, angles[lastNMarks - 1], angles[0], false);
         } else if (firstNMarks > 0) {
             ctx.arc(0, 0, radius, angles[firstNMarks - 1], angles[0], false);
         }
-        
-        ctx.lineWidth = this.dangerZoneWidth;
+        ctx.lineWidth = this.dangerW;
         ctx.strokeStyle = this.dangerColor;
         ctx.stroke();
         ctx.restore();
     }
 
-    /**
-     * Draws specific mark.
-     * @param {number} x1 x-coordinate where to start drawing.
-     * @param {number} y1 y-coordinate where to start drawing.
-     * @param {number} x2 x-coordinate where to finish drawing.
-     * @param {number} y2 y-coordinate where to finish drawing.
-     * @param {number} lineWidth Width of line.
-     * @param {string} strokeStyle Color of line.
-     */
     drawMark(x1, y1, x2, y2, lineWidth, strokeStyle) {
         ctx.beginPath();
         ctx.moveTo(x1, y1);
@@ -178,142 +165,92 @@ class Circle {
         ctx.stroke();
     }
 
-    /**
-     * Draws marks on circles.
-     * @param {number[]} angles Array of marks angles.
-     * @param {number} length Length of marks. Calculated from center of circle, lower value = bigger mark length.
-     * @param {number} lineWidth Width of marks.
-     * @param {boolean} border Draws border to mark or not.
-     * @param {number} [offset=0] Offset from edge of circle.
-     * @param {number} [firstNMarks=0] Number of first marks to fill in danger color.
-     * @param {number} [lastNMarks=0] Number of last marks to fill in danger color.
-     * @param {'even'|'odd'|'all'} [skip=null] 'even' to skip even marks, 'odd' to skip odd marks, 'all' to skip all marks.
-     * @param {number} [skipFrom=0] Skip from mark. Use only if param 'skip' is not null. If 'skip' is 'all', it leave marks from.
-     * @param {number} [skipTo=0] Skip to mark. Use only if param 'skip' is not null. If 'skip' is 'all', it leave marks from.
-     */
-    drawMarks(angles, length, lineWidth, border=true, offset=0, firstNMarks=0, lastNMarks=0, skip=null, skipFrom=0, skipTo=0) {
+    drawMarks(angles, length, lineWidth, border = true, offset = 0, firstNMarks = 0, lastNMarks = 0, skip = null, skipFrom = 0, skipTo = 0) {
         const count = angles.length - 1;
         const s = count - firstNMarks;
         const e = count - (count - lastNMarks);
         const sf = count - skipFrom;
         const st = count - skipTo;
-        const radius = this.radius - this.circleBorderWidth - offset;
+        const radius = this.radius - this.bw - (offset * S);
+
+        if (globalShouldGlow) {
+            applyGlow(ctx, this.markFillColor);
+        } else {
+            clearGlow(ctx);
+        }
 
         ctx.save();
         ctx.translate(this.x, this.y);
-
         for (let angle in angles) {
-            if (((skip === 'even') && (angle % 2 === 1)) ||
-                ((skip === 'odd') && (angle % 2 === 0)) ||
+            const i = Number(angle);
+            if (((skip === 'even') && (i % 2 === 1)) ||
+                ((skip === 'odd') && (i % 2 === 0)) ||
                 (skip === 'all')) {
-                if ((sf >= angle) && (angle >= st)) {
-                    continue;
-                }
+                if ((sf >= i) && (i >= st)) continue;
             }
-            
-            const x1 = Math.cos(angles[angle]) * radius;
-            const y1 = Math.sin(angles[angle]) * radius;
-            const x2 = Math.cos(angles[angle]) * (radius - (radius / length));
-            const y2 = Math.sin(angles[angle]) * (radius - (radius / length));
+            const x1 = Math.cos(angles[i]) * radius;
+            const y1 = Math.sin(angles[i]) * radius;
+            const x2 = Math.cos(angles[i]) * (radius - (radius / length));
+            const y2 = Math.sin(angles[i]) * (radius - (radius / length));
 
-            // draws "border" for main mark
-            if (border) {
-                this.drawMark(x1, y1, x2, y2, lineWidth + 1, this.markStrokeColor);
-            }
-
-            // draws main mark
-            if ((lastNMarks > 0 && angle < e) || (firstNMarks > 0 && angle > s)) {
-                this.drawMark(x1, y1, x2, y2, lineWidth, this.dangerColor);
-            } else {
-                this.drawMark(x1, y1, x2, y2, lineWidth, this.markFillColor);
-            }
+            if (border) this.drawMark(x1, y1, x2, y2, (lineWidth + 1) * S, this.markStrokeColor);
+            const color = ((lastNMarks > 0 && i < e) || (firstNMarks > 0 && i > s)) ? this.dangerColor : this.markFillColor;
+            this.drawMark(x1, y1, x2, y2, lineWidth * S, color);
         }
-
         ctx.restore();
     }
 
-    /**
-     * Calculate angles to indicate location of text marks.
-     * @param {number} count The number of marks for which you need to calculate the angle.
-     * @param {number} degAngle Maximum angle (in degrees) for which angle of marks are calculated.
-     * @param {number} innerOffset Additional increase / decrease (in degrees) of the maximum angle for adjusting the display.
-     * @param {number} [startAngle=0] The angle (in degrees) from which to start the calculation.
-     * @returns {number[]} Array of calculated angles.
-     */
-    calcTextMarksAngles(count, degAngle, innerOffset, startAngle=0) {
+    calcTextMarksAngles(count, degAngle, innerOffset, startAngle = 0) {
         const addAngle = deg2Rad((degAngle + innerOffset - 180) / 2);
         const radAngle = deg2Rad(degAngle + innerOffset);
-        let angles = [];
-
+        const angles = [];
         for (let i = -count + 1; i <= 0; i++) {
             const angle = (i * radAngle / (count - 1)) + addAngle + deg2Rad(startAngle);
             angles.push(angle);
         }
-
         return angles;
     }
 
-    /**
-     * Draws specific text mark.
-     * @param {number} value Value to display in mark.
-     * @param {number} x x-coordinate of mark.
-     * @param {number} y y-coordinate of mark.
-     */
     drawTextMark(value, x, y) {
-        ctx.font = `${this.markFontStyle} ${this.markFontSize}px ${this.markFontFamily}`;
+        ctx.font = this.markFont;
         ctx.fillStyle = this.markFontColor;
         ctx.fillText(value, x, y);
         ctx.fill();
     }
 
-    /**
-     * Draws all text marks.
-     * @param {number[]} angles Array of angles. Used to indicate location of marks.
-     * @param {number} step Sets the increment number.
-     * @param {number} offset Offset from parent circle (in px).
-     * @param {boolean} [fractions=false] Convert numbers to fractions and display as fractions.
-     * @param {boolean} [reverse=false] Show text marks in reverse order.
-     */
-    drawTextMarks(angles, step, offset, fractions=false, reverse=false) {
+    drawTextMarks(angles, step, offset, fractions = false, reverse = false) {
         let value = 0;
-        let res = value;        
-        const radius = this.radius - this.circleBorderWidth - offset;
-        
-        if (reverse) {
-            angles = angles.reverse();
-        }
+        let res = value;
+        const radius = this.radius - this.bw - (offset * S);
+
+        if (reverse) angles = angles.reverse();
 
         ctx.save();
         ctx.translate(this.x, this.y);
-
         for (let angle in angles) {
-            const x = Math.cos(angles[angle]) * (radius - (radius / length)) - this.textMarksOffsetX;
-            const y = Math.sin(angles[angle]) * (radius - (radius / length)) + this.textMarksOffsetY;
+            const i = Number(angle);
+            const x = Math.cos(angles[i]) * radius - (this.textMarksOffsetX * S);
+            const y = Math.sin(angles[i]) * radius + (this.textMarksOffsetY * S);
 
             if (value !== 0 && fractions) {
-                let f = new Fraction(value);
+                const f = new Fraction(value);
                 res = `${f.n}/${f.d}`;
                 this.drawTextMark(res, x, y);
             } else {
                 this.drawTextMark(value, x, y);
             }
-            
             value += step;
         }
-
         ctx.restore();
     }
 
-    /**
-     * Draws speedometer arrow body (circle)
-     */
     drawArrowBody() {
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.beginPath();
         ctx.arc(0, 0, this.radius / 7.5, 0, Math.PI * 2);
         ctx.closePath();
-        ctx.lineWidth = this.radius / 7.5 / 2.5;
+        ctx.lineWidth = (this.radius / 7.5) / 2.5;
         ctx.strokeStyle = this.arrowBodyStrokeColor;
         ctx.fillStyle = this.arrowBodyFillColor;
         ctx.fill();
@@ -321,30 +258,23 @@ class Circle {
         ctx.restore();
     }
 
-    /**
-     * Draws speedometer arrow.
-     * @param {number} value Value of speed. Minimum speed is 0, maximum speed is 1.
-     * @param {number} degAngle Maximum angle (in degrees) for which arrow can be turn.
-     * @param {number} [offset=0] Offset from edge of circle. Length of arrow.
-     * @param {number} [startAngle=0] The angle (in degrees) from which to start the calculation.
-     */
-    drawArrow(value, degAngle, offset=0, startAngle=0) {
+    // `value` here is normalized to [0,1] range for the arrow positioning
+    drawArrow(valueNorm, degAngle, offset = 0, startAngle = 0) {
         const addAngle = deg2Rad((degAngle * (-1) - 180) / 2);
         const radAngle = deg2Rad(degAngle * (-1));
-
-        const angle = ((value * radAngle) - addAngle - deg2Rad(startAngle)) * (-1);
-        const radius = this.radius - this.circleBorderWidth - offset;
+        const angle = ((valueNorm * radAngle) - addAngle - deg2Rad(startAngle)) * (-1);
+        const radius = this.radius - this.bw - (offset * S);
 
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.rotate(angle);
         ctx.beginPath();
-        ctx.moveTo(0, -this.arrowBaseWidth);
+        ctx.moveTo(0, -this.arrowBaseW);
         ctx.lineTo(radius, 0);
-        ctx.lineTo(0, this.arrowBaseWidth);
+        ctx.lineTo(0, this.arrowBaseW);
         ctx.fillStyle = this.arrowColor;
         ctx.strokeStyle = this.arrowColor;
-        ctx.lineWidth = this.arrowBorderWidth;
+        ctx.lineWidth = this.arrowBW;
         ctx.fill();
         ctx.stroke();
         ctx.rotate(-angle);
@@ -352,175 +282,139 @@ class Circle {
         ctx.restore();
     }
 
-    /**
-     * Draws icon on circle.
-     * @param {string} icon Icon name.
-     * @param {0|1|2} [state=0] State of icon.
-     */
-    drawIcon(icon, state=0) {
+    drawIcon(icon, state = 0) {
         const img = document.getElementById('sprite');
+        const iconDef = this.icons[icon];
+        if (!iconDef) return;
 
-        if (state > this.icons[icon][state]) {
-            throw `${this.icons[icon]} has unknown icon state.`;
-        }
+        const maxState = (iconDef.states === 2) ? 2 : 3;
+        state = Math.max(0, Math.min(state, maxState - 1));
+        const effectiveState = (iconDef.states === 2 && state === 1) ? 2 : state;
 
-        if (state === 1 && this.icons[icon].states === 2) {
-            state += 1;
-        }
-        
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.drawImage(
             img,
-            this.icons[icon].position.x + 150 * state + 10 * state,
-            this.icons[icon].position.y,
-            150,
-            150,
-            -this.icons[icon].dimensions.width / 2 + this.icons[icon].offset.x,
-            -this.icons[icon].dimensions.height / 2 + this.icons[icon].offset.y,
-            this.icons[icon].dimensions.width,
-            this.icons[icon].dimensions.height
+            iconDef.position.x + (150 + 10) * effectiveState,
+            iconDef.position.y,
+            150, 150,
+            - (iconDef.dimensions.width * S) / 2 + (iconDef.offset.x * S),
+            - (iconDef.dimensions.height * S) / 2 + (iconDef.offset.y * S),
+            iconDef.dimensions.width * S,
+            iconDef.dimensions.height * S
         );
         ctx.restore();
     }
 
-    /**
-     * Draws turn signal.
-     * @param {number} offsetX Offset in px from center of circle by x-coordinate.
-     * @param {number} offsetY Offset in px from center of circle by y-coordinate.
-     * @param {number} width Width in px of turn signal icon.
-     * @param {number} height Height in px of turn signal icon.
-     * @param {boolean} [enabled=false] Enable or disable turn signal.
-     */
-    drawTurnSignal(offsetX, offsetY, width, height, enabled=false) {
+    drawTurnSignal(offsetX, offsetY, width, height, enabled = false) {
+        const oX = offsetX * S;
+        const oY = offsetY * S;
+        const w = width * S;
+        const h = height * S;
+
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.beginPath();
-        ctx.moveTo(offsetX, offsetY - height + height * 0.25);
-        ctx.lineTo(offsetX + width - width / 1.35, offsetY - height + height * 0.25);
-        ctx.lineTo(offsetX + width - width / 1.35, offsetY - height);
-        ctx.lineTo(offsetX + width - width / 2.5, offsetY - height / 2);
-        ctx.lineTo(offsetX + width - width / 1.35, offsetY);
-        ctx.lineTo(offsetX + width - width / 1.35, offsetY - height + height * 0.75);
-        ctx.lineTo(offsetX, offsetY - height + height * 0.75);
+        ctx.moveTo(oX, oY - h + h * 0.25);
+        ctx.lineTo(oX + w - w / 1.35, oY - h + h * 0.25);
+        ctx.lineTo(oX + w - w / 1.35, oY - h);
+        ctx.lineTo(oX + w - w / 2.5, oY - h / 2);
+        ctx.lineTo(oX + w - w / 1.35, oY);
+        ctx.lineTo(oX + w - w / 1.35, oY - h + h * 0.75);
+        ctx.lineTo(oX, oY - h + h * 0.75);
         ctx.closePath();
-        ctx.fillStyle = '#161616';
-        if (enabled) {
-            ctx.fillStyle = this.turnSignalColor;
-        }
+        ctx.fillStyle = enabled ? this.turnSignalColor : '#161616';
         ctx.fill();
         ctx.restore();
     }
 
-    /**
-     * Draws mileage rectangle and value.
-     * @param {number} value Value of mileage.
-     * @param {number} offsetX Offset in px from center of circle by x-coordinate.
-     * @param {number} offsetY Offset in px from center of circle by y-coordinate.
-     * @param {number} width Width in px of mileage rectangle.
-     * @param {number} height Height in px of mileage rectangle.
-     * @param {number} radius Border radius in px of mileage rectangle.
-     */
     drawMileage(value, offsetX, offsetY, width, height, radius) {
-        const halfWidth = width / 2;
-        const halfRadius = radius / 2;
+        const oX = offsetX * S;
+        const oY = offsetY * S;
+        const w = width * S;
+        const h = height * S;
+        const r = radius * S;
 
-        const xPhw = offsetX + halfWidth;
-        const xMhw = offsetX - halfWidth;
+        const halfWidth = w / 2;
+        const halfRadius = r / 2;
 
-        const xMhwPr = xMhw + radius;
-        const xPhwMr = xPhw - radius;
+        const xPhw = oX + halfWidth;
+        const xMhw = oX - halfWidth;
+
+        const xMhwPr = xMhw + r;
+        const xPhwMr = xPhw - r;
 
         const xPhwMhr = xPhw - halfRadius;
         const xMhwPhr = xMhw + halfRadius;
 
-        const yPh = offsetY + height;
-        
-        const yPr = offsetY + radius;
-
-        const yPhr = offsetY + halfRadius;
-
+        const yPh = oY + h;
+        const yPr = oY + r;
+        const yPhr = oY + halfRadius;
         const yPhMhr = yPh - halfRadius;
-
-        const yPhMr = yPh - radius;
+        const yPhMr = yPh - r;
 
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.beginPath();
-        ctx.moveTo(offsetX, yPh);
+        ctx.moveTo(oX, yPh);
         ctx.lineTo(xPhwMr, yPh);
         ctx.bezierCurveTo(xPhwMr, yPh, xPhwMhr, yPhMhr, xPhw, yPhMr);
         ctx.lineTo(xPhw, yPr);
-        ctx.bezierCurveTo(xPhw, yPr, xPhwMhr, yPhr, xPhwMr, offsetY);
-        ctx.lineTo(xMhwPr, offsetY);
-        ctx.bezierCurveTo(xMhwPr, offsetY, xMhwPhr, yPhr, xMhw, yPr);
+        ctx.bezierCurveTo(xPhw, yPr, xPhwMhr, yPhr, xPhwMr, oY);
+        ctx.lineTo(xMhwPr, oY);
+        ctx.bezierCurveTo(xMhwPr, oY, xMhwPhr, yPhr, xMhw, yPr);
         ctx.lineTo(xMhw, yPhMr);
         ctx.bezierCurveTo(xMhw, yPhMr, xMhwPhr, yPhMhr, xMhwPr, yPh);
         ctx.closePath();
-        ctx.fillStyle="#2b2b2b";
+        ctx.fillStyle = '#2b2b2b';
         ctx.fill();
 
-        value = `${value} ${this.speedUnit}`;
-
-        ctx.font = `normal ${height - 6}px ${this.markFontFamily}`;
+        const str = `${value} ${this.speedUnit}`;
+        ctx.font = `normal ${h - (6 * S)}px ${this.markFontFamily}`;
         ctx.fillStyle = this.markFontColor;
-        ctx.fillText(value, halfWidth - ctx.measureText(value).width - 4, yPh - 5);
+        ctx.fillText(str, halfWidth - ctx.measureText(str).width - 4 * S, yPh - 5 * S);
         ctx.restore();
     }
 
-    /**
-     * Draws unit on circle.
-     * @param {number} offsetY Offset in px from center of circle by y-coordinate.
-     */
-    drawUnit(offsetY) {
-        const value = `${this.speedUnit}/h`;
-
+    drawSpeedUnit(speedValue, offsetY) {
+        const value = `${(speedValue * 255).toFixed()} ${this.speedUnit}/h`;
         ctx.save();
         ctx.translate(this.x, this.y);
-        ctx.font = `${this.markFontStyle} ${this.markFontSize}px ${this.markFontFamily}`;
+        ctx.font = this.markFont;
         ctx.fillStyle = this.markFontColor;
-        ctx.fillText(value, -ctx.measureText(value).width / 2, offsetY - 2);
+        ctx.fillText(value, -ctx.measureText(value).width / 2, (offsetY * S) - 2 * S);
         ctx.restore();
     }
 
-    /**
-     * Draws multiplier of tachometer.
-     * @param {number} multiplier Multiply by number. 100 * multiplier.
-     * @param {number} offsetY Offset in px from center of circle by y-coordinate.
-     */
     drawMultiplier(multiplier, offsetY) {
-        const value = `x${100 * multiplier} rpm`
-
+        const value = `x${(10000 * multiplier * 0.6).toFixed()} rpm`;
         ctx.save();
         ctx.translate(this.x, this.y);
-        ctx.font = `${this.markFontStyle} ${this.markFontSize / 1.75}px ${this.markFontFamily}`;
+        ctx.font = `${this.markFontStyle} ${(this.markFontSize * S) / 1.75}px ${this.markFontFamily}`;
         ctx.fillStyle = this.markFontColor;
-        ctx.fillText(value, -ctx.measureText(value).width / 2 - 6, offsetY - 2);
+        ctx.fillText(value, -ctx.measureText(value).width / 2 - 6 * S, (offsetY * S) - 2 * S);
         ctx.restore();
     }
 }
 
-/** Class representing a main circle that are bigger than others and positioned in center.
- * In the current and standard case it is a speedometer.
- */
 class MainCircle extends Circle {
-    /**
-     * Creating a main circle with the given params.
-     * @param {Object} options Parameters of the circle and contained elements. Same as in parent class.
-     */
     constructor(options) {
         super(options);
         this.startAngle = deg2Rad(130);
         this.endAngle = deg2Rad(50);
-        let cw = canvas.width;
-        let ch = canvas.height;
+
+        const rect = canvas.getBoundingClientRect();
+        const cw = rect.width;
+        const ch = rect.height;
+
         this.radius = (ch / 2 +
             (ch / 2 - ch / 2 * Math.sin(deg2Rad(50))) / 2 -
-            this.circleBorderWidth);
+            this.circleBorderWidth * S);
+
         this.x = cw / 2;
         this.y = (ch / 2 +
             (ch / 2 - this.radius * Math.sin(deg2Rad(50))) -
-            this.circleBorderWidth);
+            this.circleBorderWidth * S);
 
         this.textMarksOffsetX = 12;
         this.textMarksOffsetY = 0;
@@ -529,24 +423,16 @@ class MainCircle extends Circle {
     }
 }
 
-/** Class representing a additional circle that are lower than main and positioned in one of the sides.
- * In the current and standard case it are tachometer on the one side and gas indicator on the another side.
- */
 class AdditionalCircle extends Circle {
-    /**
-     * Creating a additional circle with the given params.
-     * @param {Object} options Parameters of the circle and contained elements. Same as in parent class.
-     * @param {'left'|'right'} side The side where the circle will be displayed relative to the main circle.
-     * @param {number} mainCircleRadius Radius of the main circle. Need for the correct calculation of the radius of the circle.
-     */
     constructor(options, side, mainCircleRadius) {
         super(options);
 
-        const cw = canvas.width / 2;
+        const rect = canvas.getBoundingClientRect();
+        const cw = rect.width / 2;
         const x = cw - (cw -
-            mainCircleRadius / 2 -
+            (mainCircleRadius / 2) -
             this.radius -
-            this.circleBorderWidth / 1.25);
+            (this.circleBorderWidth * S) / 1.25);
 
         if (side === 'left') {
             this.x = cw - x;
@@ -555,8 +441,8 @@ class AdditionalCircle extends Circle {
         } else {
             throw 'Unknown circle side';
         }
-        
-        this.y = canvas.height / 2 + this.radius / 2 - this.circleBorderWidth * 2;
+
+        this.y = rect.height / 2 + this.radius / 2 - (this.circleBorderWidth * S) * 2;
 
         this.textMarksOffsetX = 8;
         this.textMarksOffsetY = 4;
@@ -565,299 +451,111 @@ class AdditionalCircle extends Circle {
     }
 }
 
-/** Class representing icon. */
 class Icon {
-    /**
-     * Creating a icon with the given params.
-     * @param {number} offsetX Offset in px from center of circle by x-coordinate.
-     * @param {number} offsetY Offset in px from center of circle by y-coordinate.
-     * @param {number} spritePosX Position of icon in px in icons sprite by x-coordinate.
-     * @param {number} spritePosY Position of icon in px in icons sprite by y-coordinate.
-     * @param {number} width Width of icon.
-     * @param {number} height Height of icon.
-     * @param {2|3} states States of icon. There are only 3: 1 - Off, 2 - warning, 3 - critical/on. If 2, then only off and on.
-     */
     constructor(offsetX, offsetY, spritePosX, spritePosY, width, height, states) {
-        this.offset = {
-            'x': offsetX,
-            'y': offsetY
-        }
-        this.position = {
-            'x': spritePosX,
-            'y': spritePosY
-        }
-        this.dimensions = {
-            'width': width,
-            'height': height
-        }
+        this.offset = { x: offsetX, y: offsetY };
+        this.position = { x: spritePosX, y: spritePosY };
+        this.dimensions = { width, height };
         this.states = states;
     }
 }
 
-/** Class representing turn signal icon. */
 class TurnSignal {
-    /**
-     * Creating a turn signal icon with the given params.
-     * @param {number} offsetX Offset in px from center of circle by x-coordinate.
-     * @param {number} offsetY Offset in px from center of circle by y-coordinate.
-     * @param {number} width Width of icon.
-     * @param {number} height Height of icon.
-     */
     constructor(offsetX, offsetY, width, height) {
-        this.offset = {
-            'x': offsetX,
-            'y': offsetY
-        }
-        this.dimensions = {
-            'width': width,
-            'height': height
-        }
+        this.offset = { x: offsetX, y: offsetY };
+        this.dimensions = { width, height };
     }
 }
 
-/**
- * Clears the canvas. Required when update data on the speedometer.
- */
 function clearCanvas() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const rect = canvas.getBoundingClientRect();
+    ctx.clearRect(0, 0, rect.width, rect.height);
 }
 
-/**
- * Draws left circle (tachometer).
- * @param {Object} options Circle options such as colors, font etc. In more detail in the description of the class.
- * @param {number} radius Radius of main circle (speedometer). Required to correctly calculate the radius of a circle.
- * @param {number} value Current value of tachometer. Min is 0 (lowest), max is 1 (highest).
- * @param {Object} iconStates States of icons displayed on circle.
- */
-function drawLeftCircle(options, radius, value, iconStates) {
-    const lCircle = new AdditionalCircle(options, 'left', radius);
+function drawLeftCircle(options, mainRadius, rpmValue, iconStates) {
+    const lCircle = new AdditionalCircle(options, 'left', mainRadius);
     lCircle.draw();
 
-    const addMarksAngles = lCircle.calcMarksAngles(
-        count=8,
-        degAngle=140,
-        startAngle=300
-    );
+    // Compute how many marks based on config
+    const numRpmSteps = gaugeConfig.maxRPM / gaugeConfig.rpmStep;  // e.g. 8000 / 1000 = 8
+    const countMain = numRpmSteps + 1;     // include zero
+    const countAdd = numRpmSteps;
 
-    const mainMarksAngles = lCircle.calcMarksAngles(
-        count=9,
-        degAngle=160,
-        startAngle=300
-    );
+    const addMarksAngles = lCircle.calcMarksAngles(countAdd, 140, 300);
+    const mainMarksAngles = lCircle.calcMarksAngles(countMain, 160, 300);
 
-    lCircle.drawDangerZone(
-        angles=addMarksAngles,
-        offset=6,
-        firstNMarks=0,
-        lastNMarks=2
-    );
+    lCircle.drawDangerZone(addMarksAngles, 6, 0, 2);
+    lCircle.drawDangerZone(mainMarksAngles, 6, 0, 2);
 
-    lCircle.drawDangerZone(
-        angles=mainMarksAngles,
-        offset=6,
-        firstNMarks=0,
-        lastNMarks=2
-    );
+    lCircle.drawMarks(addMarksAngles, 7.5, 2, true, 1, 0, 2);
+    lCircle.drawMarks(mainMarksAngles, 6, 3, true, 0, 0, 2);
 
-    lCircle.drawMarks(
-        angles=addMarksAngles,
-        length=7.5,
-        lineWidth=2,
-        border=true,
-        offset=1,
-        firstNMarks=0,
-        lastNMarks=2
-    );
-
-    lCircle.drawMarks(
-        angles=mainMarksAngles,
-        length=6,
-        lineWidth=3,
-        border=true,
-        offset=0,
-        firstNMarks=0,
-        lastNMarks=2
-    );
-    
-    const textMarksAngles = lCircle.calcTextMarksAngles(
-        count=9,
-        degAngle=160,
-        innerOffset=5,
-        startAngle=300
-    );
-
-    lCircle.drawTextMarks(
-        angles=textMarksAngles,
-        step=1,
-        offset=12.5
-    );
+    const textMarksAngles = lCircle.calcTextMarksAngles(countMain, 160, 5, 300);
+    lCircle.drawTextMarks(textMarksAngles, gaugeConfig.rpmStep / 1000, 12.5);
+    // We divide by 1000 to show “1,2,3…” not “1000,2000,…”
 
     lCircle.drawIcon('battery', iconStates['battery']);
     lCircle.drawIcon('oil', iconStates['oil']);
     lCircle.drawIcon('engineFail', iconStates['engineFail']);
 
-    lCircle.drawMultiplier(1, -20);
-
-    lCircle.drawArrow(
-        value=value,
-        degAngle=160,
-        offset=5,
-        startAngle=300
-    );
-
+    // Normalize rpmValue into [0,1] relative to maxRPM
+    lCircle.drawMultiplier(rpmValue, -20);
+    lCircle.drawArrow(rpmValue, 160, 5, 300);
     lCircle.drawArrowBody();
 }
 
-/**
- * Draws right circle (gas indicator).
- * @param {Object} options Circle options such as colors, font etc. In more detail in the description of the class.
- * @param {number} radius Radius of main circle (speedometer). Required to correctly calculate the radius of a circle.
- * @param {number} value Current value of gas indicator. Min is 0 (lowest), max is 1 (highest).
- * @param {Object} iconStates States of icons displayed on circle.
- */
-function drawRightCircle(options, radius, value, iconStates) {
-    const rCircle = new AdditionalCircle(options, 'right', radius);
+function drawRightCircle(options, mainRadius, gasValue, iconStates) {
+    const rCircle = new AdditionalCircle(options, 'right', mainRadius);
     rCircle.draw();
 
-    const addMarksAngles = rCircle.calcMarksAngles(
-        count=8,
-        degAngle=140,
-        startAngle=80
-    );
+    const addMarksAngles = rCircle.calcMarksAngles(8, 140, 80);
+    const mainMarksAngles = rCircle.calcMarksAngles(9, 160, 80);
 
-    const mainMarksAngles = rCircle.calcMarksAngles(
-        count=9,
-        degAngle=160,
-        startAngle=80
-    );
+    rCircle.drawDangerZone(addMarksAngles, 6, 0, 2);
+    rCircle.drawDangerZone(mainMarksAngles, 6, 0, 2);
 
-    rCircle.drawDangerZone(
-        angles=addMarksAngles,
-        offset=6,
-        firstNMarks=0,
-        lastNMarks=2
-    );
+    rCircle.drawMarks(addMarksAngles, 7.5, 2, true, 1, 0, 2, 'all', 0, 5);
+    rCircle.drawMarks(mainMarksAngles, 6, 3, true, 0, 0, 2, 'even', 0, 6);
 
-    rCircle.drawDangerZone(
-        angles=mainMarksAngles,
-        offset=6,
-        firstNMarks=0,
-        lastNMarks=2
-    );
+    const textMarksAngles = rCircle.calcTextMarksAngles(3, 160, -5, 80);
+    rCircle.drawTextMarks(textMarksAngles, 0.5, 17.5, true, true);
 
-    rCircle.drawMarks(
-        angles=addMarksAngles,
-        length=7.5,
-        lineWidth=2,
-        border=true,
-        offset=1,
-        firstNMarks=0,
-        lastNMarks=2,
-        skip='all',
-        skipFrom=0,
-        skipTo=5
-    );
-
-    rCircle.drawMarks(
-        angles=mainMarksAngles,
-        length=6,
-        lineWidth=3,
-        border=true,
-        offset=0,
-        firstNMarks=0,
-        lastNMarks=2,
-        skip='even',
-        skipFrom=0,
-        skipTo=6
-    );
-    
-    const textMarksAngles = rCircle.calcTextMarksAngles(
-        count=3,
-        degAngle=160,
-        innerOffset=-5,
-        startAngle=80
-    );
-
-    rCircle.drawTextMarks(
-        angles=textMarksAngles,
-        step=0.5,
-        offset=17.5,
-        fractions=true,
-        reversed=true
-    );
-
-    rCircle.drawIcon('gas', iconStates['gas']);
+    rCircle.drawIcon('gas', iconStates['gasIcon']);
     rCircle.drawIcon('trunk', iconStates['trunk']);
     rCircle.drawIcon('bonnet', iconStates['bonnet']);
     rCircle.drawIcon('doors', iconStates['doors']);
 
-    rCircle.drawArrow(
-        value=Math.abs(value - 1),
-        degAngle=160,
-        offset=5,
-        startAngle=80
-    );
-
+    rCircle.drawArrow(Math.abs(gasValue - 1), 160, 5, 80);
     rCircle.drawArrowBody();
 }
 
-/**
- * Draws all circles.
- * @param {number} speedometerValue Current speed.
- * @param {number} tachometerValue Curent engine revs.
- * @param {number} gasValue Current gas tank fullness.
- * @param {number} mileage Current mileage.
- * @param {Object} turnSignals Current state of turn signals.
- * @param {Object} iconStates Current state of icons.
- */
-function draw(speedometerValue, tachometerValue, gasValue, mileage, turnSignals, iconStates) {
+function draw(speedValue, rpmValue, gasValue, mileage, turnSignals, iconStates, shouldGlow) {
+    if (shouldGlow != null) {
+        globalShouldGlow = shouldGlow;
+    }
+
     clearCanvas();
 
     const mCircle = new MainCircle(options);
-    drawLeftCircle(options, mCircle.radius, tachometerValue, iconStates);
+
+    drawLeftCircle(options, mCircle.radius, rpmValue, iconStates);
     drawRightCircle(options, mCircle.radius, gasValue, iconStates);
-    
+
     mCircle.draw();
 
-    const addMarksAngles = mCircle.calcMarksAngles(
-        count=10,
-        degAngle=180
-    );
+    // Compute marks for speed dynamically
+    const numSpeedSteps = gaugeConfig.maxSpeed / gaugeConfig.speedStep;  // e.g. 200 / 20 = 10
+    const countMain = numSpeedSteps + 1;
+    const countAdd = numSpeedSteps;
 
-    const mainMarksAngles = mCircle.calcMarksAngles(
-        count=11,
-        degAngle=200
-    );
+    const addMarksAngles = mCircle.calcMarksAngles(countAdd, 180);
+    const mainMarksAngles = mCircle.calcMarksAngles(countMain, 200);
 
-    mCircle.drawMarks(
-        angles=addMarksAngles,
-        length=7.5,
-        lineWidth=2,
-        border=true,
-        offset=4,
-        firstNMarks=0,
-        lastNMarks=0
-    );
+    mCircle.drawMarks(addMarksAngles, 7.5, 2, true, 4, 0, 0);
+    mCircle.drawMarks(mainMarksAngles, 7, 3, true, 3);
 
-    mCircle.drawMarks(
-        angles=mainMarksAngles,
-        length=7,
-        lineWidth=3,
-        border=true,
-        offset=3
-    );
-
-    const textMarksAngles = mCircle.calcTextMarksAngles(
-        count=11,
-        degAngle=200,
-        innerOffset=7.5
-    );
-
-    mCircle.drawTextMarks(
-        angles=textMarksAngles,
-        step=20,
-        offset=22.5
-    );
+    const textMarksAngles = mCircle.calcTextMarksAngles(countMain, 200, 7.5);
+    mCircle.drawTextMarks(textMarksAngles, gaugeConfig.speedStep, 22.5);
 
     mCircle.drawTurnSignal(35, -25, 25, 15, turnSignals['right']);
     mCircle.drawTurnSignal(-35, -25, -25, 15, turnSignals['left']);
@@ -873,64 +571,110 @@ function draw(speedometerValue, tachometerValue, gasValue, mileage, turnSignals,
     mCircle.drawIcon('abs', iconStates['abs']);
 
     mCircle.drawMileage(mileage, 0, 60, 100, 20, 2);
-    
-    mCircle.drawUnit(-25);
-    
-    mCircle.drawArrow(
-        value=speedometerValue,
-        degAngle=200,
-        offset=10
-    );
+    mCircle.drawSpeedUnit(speedValue, -25);
 
+    // Normalize speedValue to [0,1] for arrow
+    mCircle.drawArrow(speedValue, 200, 10);
     mCircle.drawArrowBody();
 }
 
+// Icons definition (unchanged)
 const icons = {
-    // main circle
     'dippedBeam': new Icon(-22.5, 47.5, 10, 150 * 0 + 10 * 1, 17.5, 17.5, 2),
-    'brake':      new Icon(-80, 47.5, 10, 150 * 1 + 10 * 2, 17.5, 17.5, 2),
-    'drift':      new Icon(0, 47.5, 10, 150 * 2 + 10 * 3, 17.5, 17.5, 2),
-    'highBeam':   new Icon(-45, 47.5, 10, 150 * 4 + 10 * 5, 17.5, 17.5, 2),
-    'lock':       new Icon(80, 47.5, 10, 150 * 6 + 10 * 7, 17.5, 17.5, 2),
-    'seatBelt':   new Icon(45, 47.5, 10, 150 * 8 + 10 * 9, 17.5, 17.5, 2),
+    'brake': new Icon(-80, 47.5, 10, 150 * 1 + 10 * 2, 17.5, 17.5, 2),
+    'drift': new Icon(0, 47.5, 10, 150 * 2 + 10 * 3, 17.5, 17.5, 2),
+    'highBeam': new Icon(-45, 47.5, 10, 150 * 4 + 10 * 5, 17.5, 17.5, 2),
+    'lock': new Icon(80, 47.5, 10, 150 * 6 + 10 * 7, 17.5, 17.5, 2),
+    'seatBelt': new Icon(45, 47.5, 10, 150 * 8 + 10 * 9, 17.5, 17.5, 2),
     'engineTemp': new Icon(62.5, 70, 10, 150 * 10 + 10 * 11, 17.5, 17.5, 3),
-    'stab':       new Icon(22.5, 47.5, 10, 150 * 12 + 10 * 13, 17.5, 17.5, 2),
-    'abs':        new Icon(-62.5, 70, 10, 150 * 14 + 10 * 15, 17.5, 17.5, 2),
-    // right circle
-    'gas':        new Icon(5, 55, 10, 150 * 3 + 10 * 4, 17.5, 17.5, 3),
-    'trunk':      new Icon(22.5, 25, 10, 150 * 7 + 10 * 8, 17.5, 17.5, 2),
-    'bonnet':     new Icon(-5, 25, 10, 150 * 11 + 10 * 12, 17.5, 17.5, 2),
-    'doors':      new Icon(-17.5, 47.5, 10, 150 * 15 + 10 * 16, 17.5, 17.5, 2),
-    // left circle
-    'battery':    new Icon(17.5, 50, 10, 150 * 5 + 10 * 6, 17.5, 17.5, 3),
-    'oil':        new Icon(5, 32.5, 10, 150 * 9 + 10 * 10, 17.5, 17.5, 3),
+    'stab': new Icon(22.5, 47.5, 10, 150 * 12 + 10 * 13, 17.5, 17.5, 2),
+    'abs': new Icon(-62.5, 70, 10, 150 * 14 + 10 * 15, 17.5, 17.5, 2),
+    'gas': new Icon(5, 55, 10, 150 * 3 + 10 * 4, 17.5, 17.5, 3),
+    'trunk': new Icon(22.5, 25, 10, 150 * 7 + 10 * 8, 17.5, 17.5, 2),
+    'bonnet': new Icon(-5, 25, 10, 150 * 11 + 10 * 12, 17.5, 17.5, 2),
+    'doors': new Icon(-17.5, 47.5, 10, 150 * 15 + 10 * 16, 17.5, 17.5, 2),
+    'battery': new Icon(17.5, 50, 10, 150 * 5 + 10 * 6, 17.5, 17.5, 3),
+    'oil': new Icon(5, 32.5, 10, 150 * 9 + 10 * 10, 17.5, 17.5, 3),
     'engineFail': new Icon(-10, 50, 10, 150 * 13 + 10 * 14, 17.5, 17.5, 3)
-}
+};
 
 const turnSignals = {
-    'left':  new TurnSignal(-17.5, -40, 20, 15),
+    'left': new TurnSignal(-17.5, -40, 20, 15),
     'right': new TurnSignal(17.5, -40, 20, 15)
+};
+
+// Default theme (night) and drawing wrappers
+const dayOptions = {
+    circleBorderWidth: 4,
+    circleBorderColor: '#2e3b4e',
+    circleFillColor: '#f5f5f5',
+    markFillColor: '#004d40',
+    markStrokeColor: '#00251a',
+    markFontColor: '#b92a2aff',
+    markFontSize: '14',
+    markFontStyle: 'italic',
+    markFontFamily: 'Arial, sans-serif',
+    arrowBodyFillColor: '#e0e0e0',
+    arrowBodyStrokeColor: '#9e9e9e',
+    arrowColor: '#d32f2f',
+    arrowBaseWidth: 2.5,
+    arrowBorderWidth: 3,
+    dangerColor: '#c62828',
+    dangerZoneWidth: 5,
+    turnSignalColor: '#ff9800',
+    speedUnit: 'km',
+    icons,
+    turnSignal: turnSignals
+};
+
+const nightOptions = {
+    circleBorderWidth: 4,
+    circleBorderColor: '#2e3b4e',
+    circleFillColor: '#0b0b0b',
+    markFillColor: '#861ac4ff',
+    markStrokeColor: '#003f4f',
+    markFontColor: '#e0e0e0',
+    markFontSize: '14',
+    markFontStyle: 'italic',
+    markFontFamily: 'Arial, sans-serif',
+    arrowBodyFillColor: '#1c1c1c',
+    arrowBodyStrokeColor: '#444',
+    arrowColor: '#ff5722',
+    arrowBaseWidth: 2.5,
+    arrowBorderWidth: 3,
+    dangerColor: '#ff1744',
+    dangerZoneWidth: 5,
+    turnSignalColor: '#ffc107',
+    speedUnit: 'km',
+    icons,
+    turnSignal: turnSignals
+};
+
+let currentTheme = 'night';
+let options = nightOptions;
+
+document.getElementById("toggle-theme").addEventListener('click', () => { toggleTheme() });
+function toggleTheme() {
+    if (currentTheme === 'day') {
+        currentTheme = 'night';
+        options = dayOptions;
+    } else {
+        currentTheme = 'day';
+        options = nightOptions;
+    }
+    redraw(globalShouldGlow);
+    redraw(globalShouldGlow);
 }
 
-const options = {
-    'circleBorderWidth': 4,
-    'circleBorderColor': '#8b8b8b',
-    'circleFillColor': '#000000',
-    'markFillColor': '#ffffff',
-    'markStrokeColor': '#000000',
-    'markFontColor': '#ffffff',
-    'markFontSize': '14',
-    'markFontStyle': 'italic',
-    'markFontFamily': 'Arial, sans-serif',
-    'arrowBodyFillColor': '#0d0d0d',
-    'arrowBodyStrokeColor': '#212121',
-    'arrowColor': '#ff0000',
-    'arrowBaseWidth': 2.5,
-    'arrowBorderWidth': 3,
-    'dangerColor': '#c1272d',
-    'dangerZoneWidth': 5,
-    'turnSignalColor': '#57d53f',
-    'speedUnit': 'km',
-    'icons': icons,
-    'turnSignal': turnSignals
+function setGlow(shouldGlow) {
+    globalShouldGlow = shouldGlow;
+    redraw(globalShouldGlow);
+    redraw(globalShouldGlow);
 }
+
+// You must define or supply a `redraw(...)` wrapper that calls `draw(...)`
+// Example:
+// function redraw(glow = false) {
+//   // Provide current speed, rpm, gas, etc.
+//   draw(currentSpeed, currentRPM, currentGas, currentMileage, turnSignalsStates, iconStates, glow);
+// }

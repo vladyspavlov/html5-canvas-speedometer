@@ -1,5 +1,134 @@
+/* Speedometer section sits in the right grid column */
 #speedometer {
-    position: absolute;
-    bottom: 1.5rem;
-    right: 1.5rem;
+    grid-column: 2;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    /* take full width of its grid cell */
+    height: auto;
+    /* let height adapt */
+    padding: 1rem;
+    box-sizing: border-box;
+}
+
+/* Overall layout: form left, canvas right */
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background: #0b0b0b;
+    color: #eee;
+    margin: 0;
+    padding: 1rem;
+}
+
+#app {
+    display: grid;
+    grid-template-columns: 1fr;
+    /* Default to single column layout */
+    gap: 2rem;
+}
+
+h1 {
+    grid-column: 1 / -1;
+    /* if inside a CSS grid, span all columns */
+    width: 100%;
+    /* force full width */
+    text-align: center;
+    /* optional: center the text */
+    margin: 0 0 1rem;
+    /* spacing below */
+    padding: 0.5rem;
+    background: #111;
+    /* optional: give it a bar look */
+    color: #0ff;
+}
+
+/* Dashboard form */
+#newDashboard {
+    display: grid;
+    grid-column: 1;
+
+    grid-template-areas:
+        "speed"
+        "turn"
+        "main"
+        "left"
+        "right";
+    grid-template-columns: 1fr;
+    gap: 1rem;
+}
+
+/* Assign areas */
+#newDashboard fieldset:nth-of-type(1) {
+    grid-area: speed;
+}
+
+#newDashboard fieldset:nth-of-type(2) {
+    grid-area: turn;
+}
+
+#newDashboard fieldset:nth-of-type(3) {
+    grid-area: main;
+}
+
+#newDashboard fieldset:nth-of-type(4) {
+    grid-area: right;
+}
+
+#newDashboard fieldset:nth-of-type(5) {
+    grid-area: left;
+}
+
+/* Fieldset styling */
+fieldset {
+    background: #1a1a1a;
+    border: 1px solid #333;
+    border-radius: 8px;
+    padding: 0.8rem;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.5rem 1rem;
+}
+
+form .form-group {
+    display: flex;
+    flex-direction: column;
+}
+
+form .form-group label {
+    margin-bottom: 0.25rem;
+}
+
+/* Responsive layout: form in two columns above 768px */
+@media screen and (min-width: 768px) {
+    #newDashboard {
+        grid-template-areas:
+            "speed turn"
+            "main main"
+            "left right";
+        grid-template-columns: 1fr 1fr;
+    }
+
+    #newDashboard fieldset {
+        grid-template-columns: 1fr 1fr;
+        /* Two columns for larger screens */
+    }
+
+    h1 {
+        font-size: 1.5rem;
+        /* Larger text on desktops */
+    }
+}
+
+/* Buttons full width on smaller screens */
+button {
+    margin: 0.5rem;
+    padding: 0.6rem;
+    border: none;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #0ff, #08f);
+    color: #000;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.3s;
 }
